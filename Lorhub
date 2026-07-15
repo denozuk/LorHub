@@ -1,0 +1,229 @@
+-- LorHub v2.0 (No Orion, чистый Drawing UI)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local Workspace = game:GetService("Workspace")
+local Camera = Workspace.CurrentCamera
+local LocalPlayer = Players.LocalPlayer
+local Mouse = LocalPlayer:GetMouse()
+
+-- Проверка на существование игрока
+if not LocalPlayer then repeat wait() until LocalPlayer end
+
+-- Переменные
+local Settings = {
+    Aimbot = false,
+    SilentAim = false,
+    ESP = false,
+    Hitbox = false,
+    HitboxSize = 3,
+    AimPart = "Head",
+    FOV = 200,
+    VisibleCheck = false,
+    TeamCheck = false
+}
+
+-- UI на Drawing (свой интерфейс)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Parent = game:GetService("CoreGui")
+
+local function CreateButton(text, posY, callback)
+    local frame = Instance.new("Frame")
+    frame.Size = UDim2.new(0,200,0,30)
+    frame.Position = UDim2.new(0.5,-100,0,posY)
+    frame.BackgroundColor3 = Color3.new(0.2,0.2,0.2)
+    frame.BorderSizePixel = 0
+    frame.Parent = ScreenGui
+
+    local label = Instance.new("TextLabel")
+    label.Size = UDim2.new(1,0,1,0)
+    label.Text = text
+    label.TextColor3 = Color3.new(1,1,1)
+    label.BackgroundTransparency = 1
+    label.Parent = frame
+
+    local toggle = false
+    frame.MouseButton1Click:Connect(function()
+        toggle = not toggle
+        if toggle then
+            frame.BackgroundColor3 = Color3.new(0,0.5,0)
+            label.Text = text .. " [ON]"
+        else
+            frame.BackgroundColor3 = Color3.new(0.2,0.2,0.2)
+            label.Text = text .. " [OFF]"
+        end
+        callback(toggle)
+    end)
+end
+
+-- Создание меню
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(0,200,0,30)
+title.Position = UDim2.new(0.5,-100,0,10)
+title.Text = "LorHub v2.0"
+title.TextColor3 = Color3.new(0,1,1)
+title.BackgroundTransparency = 1
+title.Parent = ScreenGui
+
+CreateButton("Aimbot", 50, function(v) Settings.Aimbot = v end)
+CreateButton("Silent Aim", 90, function(v) Settings.SilentAim = v end)
+CreateButton("ESP", 130, function(v) Settings.ESP = v end)
+CreateButton("Hitbox Extender", 170, function(v) Settings.Hitbox = v end)
+CreateButton("Team Check", 210, function(v) Settings.TeamCheck = v end)
+
+-- Слайдер для Hitbox (через + и -)
+local hitboxSizeText = Instance.new("TextLabel")
+hitboxSizeText.Size = UDim2.new(0,200,0,30)
+hitboxSizeText.Position = UDim2.new(0.5,-100,0,250)
+hitboxSizeText.Text = "Hitbox Size: 3"
+hitboxSizeText.TextColor3 = Color3.new(1,1,1)
+hitboxSizeText.BackgroundTransparency = 1
+hitboxSizeText.Parent = ScreenGui
+
+local function UpdateHitboxSize(delta)
+    Settings.HitboxSize = math.clamp(Settings.HitboxSize + delta, 1, 10)
+    hitboxSizeText.Text = "Hitbox Size: " .. Settings.HitboxSize
+end
+
+-- Кнопки + / -
+local btnPlus = Instance.new("TextButton")
+btnPlus.Size = UDim2.new(0,30,0,30)
+btnPlus.Position = UDim2.new(0.5 - 40,0,250,0)
+btnPlus.Text = "+"
+btnPlus.BackgroundColor3 = Color3.new(0.2,0.2,0.2)
+btnPlus.TextColor3 = Color3.new(1,1,1)
+btnPlus.Parent = ScreenGui
+btnPlus.MouseButton1Click:Connect(function() UpdateHitboxSize(1) end)
+
+local btnMinus = Instance.new("TextButton")
+btnMinus.Size = UDim2.new(0,30,0,30)
+btnMinus.Position = UDim2.new(0.5 + 10,0,250,0)
+btnMinus.Text = "-"
+btnMinus.BackgroundColor3 = Color3.new(0.2,0.2,0.2)
+btnMinus.TextColor3 = Color3.new(1,1,1)
+btnMinus.Parent = ScreenGui
+btnMinus.MouseButton1Click:Connect(function() UpdateHitboxSize(-1) end)
+
+-- ===== ФУНКЦИОНАЛ =====
+local function GetClosestTarget()
+    local closest, dist = nil, math.huge
+    for _, v in pairs(Players:GetPlayers()) do
+        if v ~= LocalPlayer and v.Character and v.Character:FindFirstChild("HumanoidRootPart") then
+            if Settings.TeamCheck and v.Team == LocalPlayer.Team then continue end
+            local pos, onScreen = Camera:WorldToViewportPoint(v.Character.HumanoidRootPart.Position)
+            if not onScreen then continue end
+            local d = (Vector2.new(Mouse.X, Mouse.Y) - Vector2.new(pos.X, pos.Y)).Magnitude
+            if d < Settings.FOV and d < dist then
+                if Settings.VisibleCheck then
+                    local ray = Ray.new(Camera.CFrame.Position, (v.Character.HumanoidRootPart.Position - Camera.CFrame.Position).Unit * 1000)
+                    local hit = Workspace:FindPartOnRay(ray, LocalPlayer.Character)
+                    if hit and hit:IsDescendantOf(v.Character) then
+                        closest, dist = v, d
+                    end
+                else
+                    closest, dist = v, d
+                end
+            end
+        end
+    end
+    return closest
+end
+
+-- Aimbot
+RunService.RenderStepped:Connect(function()
+    if Settings.Aimbot then
+        local target = GetClosestTarget()
+        if target and target.Character then
+            local aimPart = target.Character:FindFirstChild(Settings.AimPart) or target.Character.HumanoidRootPart
+            if aimPart then
+                Camera.CFrame = CFrame.new(Camera.CFrame.Position, aimPart.Position)
+            end
+        end
+    end
+end)
+
+-- Silent Aim (через стенки)
+RunService.Heartbeat:Connect(function()
+    if Settings.SilentAim then
+        local target = GetClosestTarget()
+        if target and target.Character then
+            local aimPart = target.Character:FindFirstChild(Settings.AimPart) or target.Character.HumanoidRootPart
+            if aimPart and LocalPlayer.Character then
+                local tool = LocalPlayer.Character:FindFirstChildOfClass("Tool")
+                if tool and tool:FindFirstChild("Handle") then
+                    tool.Handle.CFrame = CFrame.new(tool.Handle.Position, aimPart.Position)
+                end
+            end
+        end
+    end
+end)
+
+-- ESP (Drawing Lines + Box)
+local espObjects = {}
+local function UpdateESP()
+    for _, v in pairs(espObjects) do
+        v:Remove()
+    end
+    espObjects = {}
+    if not Settings.ESP then return end
+    for _, plr in pairs(Players:GetPlayers()) do
+        if plr ~= LocalPlayer and plr.Character and plr.Character:FindFirstChild("HumanoidRootPart") then
+            local root = plr.Character.HumanoidRootPart
+            local pos, onScreen = Camera:WorldToViewportPoint(root.Position)
+            if onScreen then
+                local box = Drawing.new("Square")
+                box.Size = Vector2.new(50, 80)
+                box.Position = Vector2.new(pos.X - 25, pos.Y - 40)
+                box.Color = Color3.new(1,0,0)
+                box.Thickness = 2
+                box.Filled = false
+                box.Visible = true
+                table.insert(espObjects, box)
+                -- Line to target
+                local line = Drawing.new("Line")
+                line.From = Vector2.new(Camera.ViewportSize.X/2, Camera.ViewportSize.Y/2)
+                line.To = Vector2.new(pos.X, pos.Y)
+                line.Color = Color3.new(0,1,0)
+                line.Thickness = 1
+                line.Visible = true
+                table.insert(espObjects, line)
+                -- Health bar
+                local health = plr.Character:FindFirstChild("Humanoid") and plr.Character.Humanoid.Health or 100
+                local hp = Drawing.new("Line")
+                hp.From = Vector2.new(pos.X - 25, pos.Y - 40)
+                hp.To = Vector2.new(pos.X - 25, pos.Y - 40 + (health/100)*80)
+                hp.Color = Color3.new(0,1,0)
+                hp.Thickness = 4
+                hp.Visible = true
+                table.insert(espObjects, hp)
+            end
+        end
+    end
+end
+
+RunService.RenderStepped:Connect(UpdateESP)
+
+-- Hitbox Extender
+RunService.Heartbeat:Connect(function()
+    if Settings.Hitbox then
+        for _, v in pairs(Players:GetPlayers()) do
+            if v ~= LocalPlayer and v.Character then
+                for _, part in pairs(v.Character:GetChildren()) do
+                    if part:IsA("BasePart") and part.Name ~= "HumanoidRootPart" then
+                        part.Size = part.Size + Vector3.new(Settings.HitboxSize, Settings.HitboxSize, Settings.HitboxSize)
+                    end
+                end
+            end
+        end
+    end
+end)
+
+print("LorHub v2.0 загружен! Нажми F1 для показа/скрытия меню.")
+local menuVisible = true
+UserInputService.InputBegan:Connect(function(input, gpe)
+    if gpe then return end
+    if input.KeyCode == Enum.KeyCode.F1 then
+        menuVisible = not menuVisible
+        ScreenGui.Enabled = menuVisible
+    end
+end)
